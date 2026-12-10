@@ -59,7 +59,11 @@ func idbProbeAllocator(t *testing.T) (context.Context, func()) {
 	if profile == "" {
 		t.Skipf("set %s=<path to a COPY of ~/.dscli/chrome-profile> to run (the live profile is locked)", idbProbeProfileEnv)
 	}
-	opts := append(chromiumExecAllocatorOptions(chromePath, profile),
+	port, err := availableDebuggingPort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := append(chromiumExecAllocatorOptions(chromePath, profile, port),
 		chromedp.Flag("disable-gpu", true))
 	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
 	return allocCtx, allocCancel

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/nanjj/clog"
@@ -101,16 +102,38 @@ func NetworkCheck(rawURL string) error {
 // chromiumExecAllocatorOptions builds the chromedp ExecAllocator options
 // for launching the managed Chrome. Only NewChromium uses it; it is
 // extracted so the flag/env wiring stays in one place.
-func chromiumExecAllocatorOptions(chromePath, userDataDir string) []chromedp.ExecAllocatorOption {
+func chromiumExecAllocatorOptions(chromePath, userDataDir string, debuggingPort int) []chromedp.ExecAllocatorOption {
 	return []chromedp.ExecAllocatorOption{
 		chromedp.ExecPath(chromePath),
 		chromedp.UserDataDir(userDataDir),
+		// Port zero makes Chrome report navigator.webdriver even in a normal
+		// desktop session. Use a fresh explicit loopback port instead. This
+		// does not make CDP automation undetectable to websites.
+		chromedp.Flag("remote-debugging-port", strconv.Itoa(debuggingPort)),
+		chromedp.Flag("remote-debugging-address", "127.0.0.1"),
+		// Prevent chromedp from disabling the sandbox automatically as root.
+		chromedp.Flag("no-sandbox", false),
 		chromedp.Flag("headless", !desktopAvailable()),
 		chromedp.Flag("start-minimized", desktopAvailable()),
 		chromedp.Flag("no-first-run", true),
 		chromedp.Flag("no-default-browser-check", true),
 		chromedp.Flag("disable-session-crashed-bubble", true),
 	}
+}
+
+// availableDebuggingPort selects an unused local port. Chrome must bind it
+// itself, so the reservation is released before launch; a bind conflict fails
+// startup rather than falling back to an externally accessible endpoint.
+func availableDebuggingPort() (int, error) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return 0, fmt.Errorf("allocate Chrome debugging port: %w", err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		return 0, fmt.Errorf("release Chrome debugging port: %w", err)
+	}
+	return port, nil
 }
 
 // NewChromium creates a new chromedp ExecAllocator backed by a local
@@ -136,6 +159,10 @@ func NewChromium(ctx context.Context) (context.Context, func(), error) {
 		return nil, nil, err
 	}
 
-	allocCtx, allocCancel := chromedp.NewExecAllocator(ctx, chromiumExecAllocatorOptions(chromePath, userDataDir)...)
+	port, err := availableDebuggingPort()
+	if err != nil {
+		return nil, nil, err
+	}
+	allocCtx, allocCancel := chromedp.NewExecAllocator(ctx, chromiumExecAllocatorOptions(chromePath, userDataDir, port)...)
 	return allocCtx, allocCancel, nil
 }
