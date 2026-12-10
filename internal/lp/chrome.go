@@ -17,6 +17,9 @@ import (
 
 // findChrome locates a Chrome/Chromium binary on the system.
 func findChrome() (string, error) {
+	if path := os.Getenv("DSCLI_CHROME_PATH"); path != "" {
+		return path, nil
+	}
 	for _, name := range []string{
 		"chromium",
 		"chromium-browser",
@@ -28,7 +31,14 @@ func findChrome() (string, error) {
 			return path, nil
 		}
 	}
-	return "", fmt.Errorf("未找到 Chrome/Chromium，请安装后重试")
+	home, _ := os.UserHomeDir()
+	for _, pattern := range []string{"chromium-*/chrome-linux64/chrome", "chromium-*/chrome-linux/chrome"} {
+		matches, _ := filepath.Glob(filepath.Join(home, ".cache", "ms-playwright", pattern))
+		if len(matches) > 0 {
+			return matches[len(matches)-1], nil
+		}
+	}
+	return "", fmt.Errorf("Chrome/Chromium not found; install Chromium or set DSCLI_CHROME_PATH")
 }
 
 // chromeUserDataDir returns the persistent Chrome user data directory
@@ -38,8 +48,16 @@ func chromeUserDataDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("无法获取用户目录: %w", err)
 	}
-	dir := filepath.Join(home, ".dscli", "chrome-profile")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir := os.Getenv("DSCLI_PROFILE_DIR")
+	if dir == "" {
+		legacy := filepath.Join(home, ".config", "dscli", "profile")
+		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
+			dir = legacy
+		} else {
+			dir = filepath.Join(home, ".dscli", "chrome-profile")
+		}
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("无法创建 Chrome profile 目录: %w", err)
 	}
 	return dir, nil
@@ -106,6 +124,8 @@ func chromiumExecAllocatorOptions(chromePath, userDataDir string) []chromedp.Exe
 	return []chromedp.ExecAllocatorOption{
 		chromedp.ExecPath(chromePath),
 		chromedp.UserDataDir(userDataDir),
+		chromedp.Flag("headless", !desktopAvailable()),
+		chromedp.Flag("start-minimized", desktopAvailable()),
 		chromedp.Flag("disable-blink-features", "AutomationControlled"),
 		chromedp.Flag("no-first-run", true),
 		chromedp.Flag("no-default-browser-check", true),

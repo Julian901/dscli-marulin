@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	dsctx "github.com/dscli/dscli/internal/context"
+	dsctx "github.com/Julian901/dscli-marulin/internal/context"
 
 	"github.com/nanjj/clog"
 )

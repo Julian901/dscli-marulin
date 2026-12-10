@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dscli/dscli/internal/outfmt"
-	"github.com/dscli/dscli/internal/shellblock"
+	"github.com/Julian901/dscli-marulin/internal/outfmt"
+	"github.com/Julian901/dscli-marulin/internal/shellblock"
 )
 
 // shellBlockTest is a well-formed <shell> block for the loop tests.

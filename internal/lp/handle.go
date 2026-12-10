@@ -10,11 +10,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	dsctx "github.com/dscli/dscli/internal/context"
-	"github.com/dscli/dscli/internal/outfmt"
-	"github.com/dscli/dscli/internal/prompt"
-	"github.com/dscli/dscli/internal/roles"
-	"github.com/dscli/dscli/internal/shellblock"
+	dsctx "github.com/Julian901/dscli-marulin/internal/context"
+	"github.com/Julian901/dscli-marulin/internal/outfmt"
+	"github.com/Julian901/dscli-marulin/internal/prompt"
+	"github.com/Julian901/dscli-marulin/internal/roles"
+	"github.com/Julian901/dscli-marulin/internal/shellblock"
 	"github.com/nanjj/clog"
 )
 
@@ -312,9 +312,12 @@ func HandleWebChat(ctx context.Context, message string, opts WebChatOptions) (We
 	// One browser session serves the whole consultation: every send (backoff
 	// retries and tool-loop follow-ups) reuses the same tab, booted lazily on
 	// the first send, and the browser is closed once when the call returns.
-	sess := newWebChatSession()
-	defer sess.Close()
-	ctx = withWebChatSession(ctx, sess)
+	sess := webChatSessionFrom(ctx)
+	if sess == nil {
+		sess = newWebChatSession()
+		defer sess.Close()
+		ctx = withWebChatSession(ctx, sess)
+	}
 
 	var lastErr error
 	for attempt := 0; attempt <= len(handleWebChatRetryDelays); attempt++ {
@@ -430,9 +433,12 @@ func HandleWebChatResume(ctx context.Context, opts WebChatOptions) (WebChatResul
 	// One browser session serves the whole resume: the read probe and every
 	// tool-loop follow-up reuse the same tab, closed once when the call
 	// returns (mirrors HandleWebChat).
-	sess := newWebChatSession()
-	defer sess.Close()
-	ctx = withWebChatSession(ctx, sess)
+	sess := webChatSessionFrom(ctx)
+	if sess == nil {
+		sess = newWebChatSession()
+		defer sess.Close()
+		ctx = withWebChatSession(ctx, sess)
+	}
 
 	content, status, tailRole, reason, ok := handleWebChatResumeRead(ctx, convURL)
 	if !ok {

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	dsctx "github.com/dscli/dscli/internal/context"
+	dsctx "github.com/Julian901/dscli-marulin/internal/context"
 )
 
 // isolateProjectRoot pins dsctx.ProjectRoot to a fresh test-owned directory

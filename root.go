@@ -1,101 +1,49 @@
 package main
 
 import (
+	"context"
 	"fmt"
-
-	"github.com/dscli/dscli/internal/config"
-	"github.com/dscli/dscli/internal/dsc"
-	"github.com/dscli/dscli/internal/outfmt"
-	"github.com/nanjj/clog"
+	"github.com/Julian901/dscli-marulin/internal/lp"
+	"github.com/Julian901/dscli-marulin/internal/outfmt"
+	"github.com/Julian901/dscli-marulin/internal/version"
 	"github.com/spf13/cobra"
+	"os"
 )
 
-var (
-	DeepseekClient dsc.Client
-
-	rootCmd = &cobra.Command{
-		Use:   "dscli",
-		Short: "DeepSeek CLI - AI-powered development toolkit",
-		Long: `dscli is a CLI tool for interacting with the DeepSeek API.
-Supports models, balance, chat, and fim subcommands.
-
-Output options:
-  --org           Enable Org mode output (default is Markdown)
-  --verbose       Enable debug mode with detailed output
-  --no-color      Disable colored output
-  --no-timestamp  Disable timestamp display`,
-		PersistentPreRunE: RootPersistentPreRunE,
-		Version:           Version,
-	}
-)
+var rootCmd = &cobra.Command{
+	Use: "dscli", Short: "DeepSeek webchat · Marulin modification (no API)", Version: version.Version,
+	RunE: func(cmd *cobra.Command, _ []string) error { return interactive(cmd.Context()) },
+	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+		org, _ := cmd.Flags().GetBool("org")
+		color, _ := cmd.Flags().GetBool("no-color")
+		verbose, _ := cmd.Flags().GetBool("verbose")
+		outfmt.SetOutputWriter(cmd.OutOrStdout())
+		outfmt.SetColorEnabled(!color)
+		outfmt.SetVerbose(verbose)
+		if org {
+			outfmt.SetOutputMode("org")
+		} else {
+			outfmt.SetOutputMode("markdown")
+		}
+		return nil
+	},
+}
 
 func init() {
-	rootCmd.PersistentFlags().Bool("org", false, "Enable Org mode output (default is Markdown)")
-	rootCmd.PersistentFlags().Bool("no-color", false, "Disable colored output")
-	rootCmd.PersistentFlags().Bool("no-timestamp", false, "Disable timestamp display")
-	rootCmd.PersistentFlags().Bool("verbose", false, "Enable debug mode (detailed output)")
+	rootCmd.PersistentFlags().Bool("org", false, "Org output")
+	rootCmd.PersistentFlags().Bool("no-color", false, "Disable colors")
+	rootCmd.PersistentFlags().Bool("verbose", false, "Debug output")
+	rootCmd.AddCommand(&cobra.Command{Use: "migrate", Hidden: true, RunE: func(*cobra.Command, []string) error { return lp.ImportPythonChats() }})
+	rootCmd.AddCommand(&cobra.Command{Use: "login", Short: "Open DeepSeek for manual sign-in", RunE: func(cmd *cobra.Command, _ []string) error { return loginBrowser(cmd.Context()) }})
 }
-
-func AddCommand(parent, child *cobra.Command) *cobra.Command {
-	parent.AddCommand(child)
-	return child
+func AddRootCommand(cmd *cobra.Command) *cobra.Command { rootCmd.AddCommand(cmd); return cmd }
+func RootExecute() error                               { return rootCmd.Execute() }
+func main() {
+	ctx, cancel := signalContext(context.Background())
+	defer cancel()
+	rootCmd.SetContext(ctx)
+	if err := RootExecute(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }
-
-func AddRootCommand(child *cobra.Command) *cobra.Command {
-	return AddCommand(rootCmd, child)
-}
-
-func RootPersistentPreRunE(cmd *cobra.Command, args []string) (err error) {
-	span, _ := clog.StartSpanFromContext(cmd.Context(), "RootPersistentPreRunE")
-	defer span.Finish()
-	verbose, err := cmd.Flags().GetBool("verbose")
-	if err != nil {
-		return err
-	}
-
-	orgMode, err := cmd.Flags().GetBool("org")
-	if err != nil {
-		return err
-	}
-
-	colorEnabled, err := cmd.Flags().GetBool("no-color")
-	if err != nil {
-		return err
-	}
-
-	showTimestamp, err := cmd.Flags().GetBool("no-timestamp")
-	if err != nil {
-		return err
-	}
-
-	// Configure color output
-	outfmt.SetColorEnabled(!colorEnabled) // Note: --no-color=true disables colors
-
-	// Configure timestamp display
-	outfmt.SetShowTimestamp(!showTimestamp) // Note: --no-timestamp=true disables timestamps
-
-	// Configure verbose output
-	outfmt.SetVerbose(verbose)
-
-	// Configure output system
-	outfmt.SetOutputWriter(cmd.OutOrStdout())
-	if orgMode {
-		outfmt.SetOutputMode("org")
-	} else {
-		outfmt.SetOutputMode("markdown")
-	}
-
-	key := config.Get("deepseek-api-key", "")
-	if key == "" && cmd.Name() != "flycheck" && cmd.Name() != "version" {
-		err = fmt.Errorf("no api key specified")
-		return err
-	}
-
-	if key != "" {
-		url := config.Get("deepseek-base-url", "https://api.deepseek.com")
-		DeepseekClient = dsc.NewClient(key, url)
-	}
-	return nil
-}
-
-func RootExecute() error { return rootCmd.Execute() }

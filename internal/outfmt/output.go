@@ -12,8 +12,8 @@ import (
 	"github.com/mattn/go-runewidth"
 	"github.com/nanjj/clog"
 
-	"github.com/dscli/dscli/internal/context"
-	"github.com/dscli/dscli/internal/roles"
+	"github.com/Julian901/dscli-marulin/internal/context"
+	"github.com/Julian901/dscli-marulin/internal/roles"
 )
 
 // LogLevel 定义日志级别（保留类型但不再使用多级过滤）

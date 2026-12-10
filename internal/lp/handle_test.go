@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dscli/dscli/internal/shellblock"
+	"github.com/Julian901/dscli-marulin/internal/shellblock"
 )
 
 // resumeReadReply returns a mock read for handleWebChatResumeRead and a

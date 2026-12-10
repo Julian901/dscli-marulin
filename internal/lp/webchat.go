@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dscli/dscli/internal/context"
-	"github.com/dscli/dscli/internal/lockfile"
+	"github.com/Julian901/dscli-marulin/internal/context"
+	"github.com/Julian901/dscli-marulin/internal/lockfile"
 	"github.com/nanjj/clog"
 
 	"github.com/chromedp/cdproto/browser"
@@ -1216,7 +1216,15 @@ func (s *webChatSession) Send(ctx context.Context, conversationURL, message stri
 
 	// webchatSend wraps every error with "webchat:", so no extra prefix here
 	// (a second one would produce "webchat: webchat: ...").
-	response, reasoning, finalURL, tokens, err := webchatSend(tabCtx, conversationURL, message, opts, 0)
+	// Bind CDP to the long-lived tab before a cancellable request context.
+	if err := chromedp.Run(tabCtx); err != nil {
+		return WebChatResult{}, err
+	}
+	operationCtx, cancel := context.WithCancel(tabCtx)
+	defer cancel()
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	response, reasoning, finalURL, tokens, err := webchatSend(operationCtx, conversationURL, message, opts, 0)
 	if err != nil {
 		return WebChatResult{}, err
 	}
@@ -1286,11 +1294,6 @@ func webchatSend(tabCtx context.Context, conversationURL, message string, opts W
 	if navURL == "" {
 		navURL = deepseekChatURL
 	}
-	isNewConv := (conversationURL == "")
-
-	if !isNewConv {
-		fmt.Fprintf(os.Stderr, "📋 继续会话: %s\n", conversationURL)
-	}
 
 	var baseline, response, reasoning, finalURL, mdBaseline string
 	var mdBaselineParts []string
@@ -1307,8 +1310,7 @@ func webchatSend(tabCtx context.Context, conversationURL, message string, opts W
 			}
 			return nil
 		}),
-		chromedp.Navigate(navURL),
-		chromedp.WaitReady("body"),
+		chromedp.ActionFunc(func(ctx context.Context) error { return openChat(ctx, navURL) }),
 	}
 
 	// Wait for the chat composer before touching it. The old
@@ -1459,15 +1461,21 @@ func waitForChatTextarea(ctx context.Context) error {
 	deadline := time.Now().Add(webChatTextareaWait)
 	loginStreak := 0
 	for {
+		if _, err := waitHumanCheck(ctx); err != nil {
+			return err
+		}
 		var state string
 		if err := chromedp.Evaluate(jsChatReadyState, &state).Do(ctx); err == nil {
 			switch state {
 			case "ok":
+				if desktopAvailable() {
+					_ = setBrowserVisible(ctx, false)
+				}
 				return nil
 			case "login":
 				loginStreak++
 				if loginStreak >= 2 {
-					return fmt.Errorf("no visible textarea: %w", ErrLoginRequired)
+					return waitDesktopLogin(ctx)
 				}
 			default: // "waiting": hydration in progress, reset the streak
 				loginStreak = 0
@@ -1773,6 +1781,9 @@ func webchatSetUploadFiles(ctx context.Context, files []string) error {
 // webChatMaxPolls — so a caller-passed timeout (e.g. 1200s) genuinely extends
 // the wait for long generations (full 26-question papers can exceed 600s).
 func webchatWait(ctx context.Context, baseline, mdBaseline, sentMessage string) (string, error) {
+	if desktopAvailable() {
+		_ = setBrowserVisible(ctx, false)
+	}
 	span, ctx := clog.StartSpanFromContext(ctx, "webchatWait")
 	defer span.Finish()
 	var lastText string
@@ -1809,6 +1820,9 @@ func webchatWait(ctx context.Context, baseline, mdBaseline, sentMessage string) 
 		case <-time.After(webChatPollInterval):
 		}
 
+		if _, err := waitHumanCheck(ctx); err != nil {
+			return "", err
+		}
 		current, err := readBodyText(ctx)
 		if err != nil {
 			continue // tolerate transient errors
@@ -3680,8 +3694,10 @@ const maxSavedConversations = 100
 
 // conversationEntry records one known conversation for continuation.
 type conversationEntry struct {
-	URL       string `json:"url"`
-	UpdatedAt string `json:"updated_at"`
+	URL       string        `json:"url"`
+	UpdatedAt string        `json:"updated_at"`
+	Title     string        `json:"title,omitempty"`
+	Messages  []ChatMessage `json:"messages,omitempty"`
 }
 
 // conversationRegistry persists known conversations keyed by conversation ID.
@@ -3971,6 +3987,8 @@ func registerConversation(url string) error {
 
 // ConversationInfo describes one saved conversation for listing.
 type ConversationInfo struct {
+	Title     string
+	Messages  []ChatMessage
 	ID        string
 	URL       string
 	UpdatedAt string
@@ -3984,9 +4002,12 @@ func ListConversations() ([]ConversationInfo, error) {
 	}
 	infos := make([]ConversationInfo, 0, len(reg.Sessions))
 	for id, e := range reg.Sessions {
-		infos = append(infos, ConversationInfo{ID: id, URL: e.URL, UpdatedAt: e.UpdatedAt})
+		infos = append(infos, ConversationInfo{ID: id, URL: e.URL, UpdatedAt: e.UpdatedAt, Title: e.Title, Messages: e.Messages})
 	}
 	sort.Slice(infos, func(i, j int) bool {
+		if infos[i].UpdatedAt == infos[j].UpdatedAt {
+			return infos[i].ID < infos[j].ID
+		}
 		return infos[i].UpdatedAt > infos[j].UpdatedAt
 	})
 	return infos, nil

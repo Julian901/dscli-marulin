@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/dscli/dscli/internal/config"
 )
 
 var (
@@ -37,6 +35,7 @@ var (
 )
 
 var (
+	AfterFunc        = context.AfterFunc
 	WithTimeout      = context.WithTimeout
 	WithValue        = context.WithValue
 	WithCancel       = context.WithCancel
@@ -47,8 +46,7 @@ var (
 )
 
 var (
-	ProjectRoot       = GetProjectRoot()
-	ModelDeepseekChat = config.Get("model-deepseek-chat", "deepseek-flash")
+	ProjectRoot = GetProjectRoot()
 )
 
 const (

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dscli/dscli/internal/lp"
-	"github.com/dscli/dscli/internal/outfmt"
+	"github.com/Julian901/dscli-marulin/internal/lp"
+	"github.com/Julian901/dscli-marulin/internal/outfmt"
 	"github.com/spf13/cobra"
 )
 

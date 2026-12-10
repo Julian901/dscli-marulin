@@ -21,8 +21,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/dscli/dscli/internal/config"
-	"github.com/dscli/dscli/internal/context"
+	"github.com/Julian901/dscli-marulin/internal/config"
+	"github.com/Julian901/dscli-marulin/internal/context"
 )
 
 // Lock 表示一个排他文件锁。

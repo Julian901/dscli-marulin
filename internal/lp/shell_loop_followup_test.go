@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dscli/dscli/internal/shellblock"
+	"github.com/Julian901/dscli-marulin/internal/shellblock"
 )
 
 // mockShellExecOK replaces handleWebChatExecShell with a successful-run mock

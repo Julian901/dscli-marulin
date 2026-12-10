@@ -4,15 +4,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
 	"github.com/nanjj/clog"
 
-	"github.com/dscli/dscli/internal/context"
-	"github.com/dscli/dscli/internal/keeprunning"
-	"github.com/dscli/dscli/internal/lp"
-	"github.com/dscli/dscli/internal/outfmt"
+	"github.com/Julian901/dscli-marulin/internal/context"
+	"github.com/Julian901/dscli-marulin/internal/keeprunning"
+	"github.com/Julian901/dscli-marulin/internal/lp"
+	"github.com/Julian901/dscli-marulin/internal/outfmt"
 	"github.com/spf13/cobra"
 )
 
@@ -142,6 +143,8 @@ var webchatSendFunc = lp.HandleWebChat
 func webchatRunE(cmd *cobra.Command, args []string) error {
 	span, ctx := clog.StartSpanFromContext(cmd.Context(), "webchatRunE")
 	defer span.Finish()
+	ctx, cancel := signal.NotifyContext(ctx, os.Interrupt)
+	defer cancel()
 	keep, _ := cmd.Flags().GetString("keep")
 	if strings.EqualFold(keep, "list") {
 		return webchatListConversations()
@@ -204,8 +207,7 @@ func webchatRunE(cmd *cobra.Command, args []string) error {
 	// expert finishes.
 	result, err = webchatSendFunc(ctx, message, opts)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "webchat 失败: %v\n", err)
-		return nil
+		return fmt.Errorf("webchat: %w", err)
 	}
 
 	elapsed := time.Since(startTime)

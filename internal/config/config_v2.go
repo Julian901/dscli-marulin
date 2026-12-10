@@ -232,24 +232,7 @@ func writeInlineMap(w *strings.Builder, m map[string]any) {
 
 // loadConfigFromEnv 从环境变量加载配置
 func loadConfigFromEnv() map[string]any {
-	const (
-		BaseURL = "DEEPSEEK_BASE_URL"
-		APIKey  = "DEEPSEEK_API_KEY"
-	)
-
-	config := make(map[string]any)
-
-	baseURL := os.Getenv(BaseURL)
-	if baseURL != "" {
-		config[configName(BaseURL)] = baseURL
-	}
-
-	apiKey := os.Getenv(APIKey)
-	if apiKey != "" {
-		config[configName(APIKey)] = apiKey
-	}
-
-	return config
+	return map[string]any{} // Webchat uses browser cookies, never API credentials.
 }
 
 // configName 转换环境变量名为配置键名
@@ -257,7 +240,7 @@ func configName(envName string) string {
 	if envName == "" {
 		return ""
 	}
-	// DEEPSEEK_API_KEY -> deepseek-api-key
+	// EXAMPLE_OPTION -> example-option
 	name := strings.ReplaceAll(envName, "_", "-")
 	name = strings.ToLower(name)
 	name = strings.TrimPrefix(name, "export ")

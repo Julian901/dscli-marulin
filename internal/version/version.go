@@ -3,5 +3,5 @@
 package version
 
 // Version is the current dscli version.
-// Overridden at build time via: -X github.com/dscli/dscli/internal/version.Version=$(VERSION)
-var Version = "0.9.3"
+// Overridden at build time via: -X github.com/Julian901/dscli-marulin/internal/version.Version=$(VERSION)
+var Version = "0.9.4"
