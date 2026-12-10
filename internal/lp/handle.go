@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -67,7 +66,7 @@ func truncateWebChatMessage(s string) string {
 	mark := fmt.Sprintf("\n\n[已截断] 输入原文 %d 字符，超过长度限制（%d 字符），仅保留开头。",
 		countRunes(s), webChatMaxInputRunes)
 	keep := webChatMaxInputRunes - countRunes(mark)
-	fmt.Fprintf(os.Stderr, "⚠️ 输入过长（%d 字符），已截断至 %d 字符再发送（保留开头）。\n",
+	diagnosticf("⚠️ 输入过长（%d 字符），已截断至 %d 字符再发送（保留开头）。\n",
 		countRunes(s), webChatMaxInputRunes)
 	return headRunes(s, keep) + mark
 }
@@ -112,7 +111,7 @@ func handleWebChatRetryWait(ctx context.Context, err error, attempt int) error {
 	if errors.Is(err, ErrTruncated) {
 		reason = "输出被截断"
 	}
-	fmt.Fprintf(os.Stderr, "🔄 %s，%.0fs 后重试 (attempt %d/%d)...\n",
+	diagnosticf("🔄 %s，%.0fs 后重试 (attempt %d/%d)...\n",
 		reason, delay.Seconds(), attempt+1, len(handleWebChatRetryDelays)+1)
 
 	select {
@@ -132,6 +131,7 @@ func handleWebChatRetryWait(ctx context.Context, err error, attempt int) error {
 // carry Keep (the conversation URL). Permanent errors stay fatal:
 // retrying mid-conversation is not safe for browser/network failures.
 func handleWebChatFollowUpSend(ctx context.Context, message string, opts WebChatOptions) (WebChatResult, error) {
+	emit(ctx, "status", "Думаю…")
 	var lastErr error
 	for attempt := 0; attempt <= len(handleWebChatRetryDelays); attempt++ {
 		if attempt > 0 {
@@ -447,7 +447,7 @@ func HandleWebChatResume(ctx context.Context, opts WebChatOptions) (WebChatResul
 		}
 		return WebChatResult{}, fmt.Errorf("webchat resume: cannot read the conversation tail (%s); the conversation may be gone, or the site did not answer", reason)
 	}
-	fmt.Fprintf(os.Stderr, "🔁 恢复会话: %s（最新消息 %d 字符，status=%s，role=%s）\n", convURL, countRunes(content), status, tailRole)
+	diagnosticf("🔁 恢复会话: %s（最新消息 %d 字符，status=%s，role=%s）\n", convURL, countRunes(content), status, tailRole)
 
 	// Tail guard: the message we read must BE the conversation tail. A USER
 	// message on top (typed in the user's own browser, reply not landed
@@ -477,7 +477,7 @@ func HandleWebChatResume(ctx context.Context, opts WebChatOptions) (WebChatResul
 	// read above is fresh, but still a snapshot. Execute ONLY when an
 	// independent second read still shows the same tail; a conversation
 	// that moved on must never run a stale block.
-	fmt.Fprintf(os.Stderr, "🔎 二次读取确认会话尾部（其他端可能继续过该会话）...\n")
+	diagnosticf("🔎 二次读取确认会话尾部（其他端可能继续过该会话）...\n")
 	content2, _, tailRole2, reason2, ok2 := handleWebChatResumeRead(ctx, convURL)
 	if !ok2 || tailRole2 != "ASSISTANT" || strings.TrimSpace(content2) != strings.TrimSpace(content) {
 		why := "the conversation changed between the two reads"
@@ -588,19 +588,31 @@ func handleWebChatShellLoop(ctx context.Context, first WebChatResult, opts WebCh
 	// The remote model's script is about to run locally with the user's OS
 	// permissions; say so before the first execution (stderr, so piped
 	// stdout stays clean) - silent local execution is the surprise.
-	fmt.Fprintf(os.Stderr, "⚠️ 远程模型回复中的 `<shell>` 脚本将在本地执行（角色 %s；破坏性命令会被拦截）。\n", roleName)
+	diagnosticf("⚠️ 远程模型回复中的 `<shell>` 脚本将在本地执行（角色 %s；破坏性命令会被拦截）。\n", roleName)
 
 	message := first.Content
 	convURL := first.URL
 
 	printRound := func(res WebChatResult) {
-		outfmt.PrintContent(ctx, fenceShellBlocks(res.Reasoning), fenceShellBlocks(res.Content))
+		if eventSink(ctx) != nil {
+			if res.Reasoning != "" {
+				emit(ctx, "reasoning", res.Reasoning)
+			}
+			return
+		}
+		if outfmt.GetVerbose() {
+			outfmt.PrintContent(ctx, fenceShellBlocks(res.Reasoning), fenceShellBlocks(res.Content))
+			return
+		}
+		if shellblock.Judge(res.Reasoning, res.Content).Action == shellblock.ActionFinal {
+			outfmt.PrintContent(ctx, "", res.Content)
+		}
 	}
 
 	// Printed: the final answer was already printed inside the loop, so
 	// callers must not re-print it.
 	cleanExit := func() (WebChatResult, error) {
-		return WebChatResult{Content: message, URL: convURL, Printed: true}, nil
+		return WebChatResult{Content: message, URL: convURL, Printed: eventSink(ctx) == nil}, nil
 	}
 	// advance moves the loop to the reply a follow-up send produced.
 	advance := func(res WebChatResult) {
@@ -619,6 +631,7 @@ func handleWebChatShellLoop(ctx context.Context, first WebChatResult, opts WebCh
 	// abort as an error; shared by the format-warning and blocked-refusal
 	// paths so the policy cannot drift.
 	countWarn := func(round int) error {
+		emit(ctx, "status", "Исправляю формат ответа модели…")
 		consecutiveWarns++
 		if consecutiveWarns > handleWebChatMaxShellWarns {
 			return fmt.Errorf("webchat shell loop: %d consecutive warnings during round %d - aborting", consecutiveWarns, round)
@@ -636,7 +649,7 @@ func handleWebChatShellLoop(ctx context.Context, first WebChatResult, opts WebCh
 		if err := countWarn(round); err != nil {
 			return err
 		}
-		fmt.Fprint(os.Stderr, stderrMsg)
+		diagnosticf("%s", stderrMsg)
 		res, callErr := handleWebChatFollowUpSend(ctx, modelMsg, WebChatOptions{Keep: convURL})
 		if callErr != nil {
 			return fmt.Errorf("webchat shell loop: %s during round %d: %w", label, round, callErr)
@@ -666,7 +679,8 @@ func handleWebChatShellLoop(ctx context.Context, first WebChatResult, opts WebCh
 		// detectScriptMode, so the icon and the label cannot drift. A
 		// blocked round never reaches this point and announces nothing.
 		kind := shellblock.Mode(block.Script)
-		if block.Summary != "" {
+		if emit(ctx, "status", "Выполняется: "+block.Summary) {
+		} else if block.Summary != "" {
 			outfmt.Printf("%s %s: %s\n", scriptIcon(kind), kind, block.Summary)
 		} else {
 			outfmt.Println(scriptIcon(kind), kind)
@@ -700,7 +714,7 @@ func handleWebChatShellLoop(ctx context.Context, first WebChatResult, opts WebCh
 		if outputName == "" || outputName == "." {
 			outputName = fmt.Sprintf("script%d.txt", runRes.Number)
 		}
-		fmt.Fprintf(os.Stderr, "▶ %s: %s（%s, %s；输出 %s%s）\n",
+		diagnosticf("▶ %s: %s（%s, %s；输出 %s%s）\n",
 			scriptName, block.Summary, status, runRes.Duration.Round(time.Millisecond), outputName, attachNote)
 		feedback := fmt.Sprintf("output of %s (attached as %s):", scriptName, outputName)
 		// The round's artifacts ride back as attachments: scriptN.txt
@@ -740,6 +754,6 @@ func handleWebChatShellLoop(ctx context.Context, first WebChatResult, opts WebCh
 			return WebChatResult{}, fmt.Errorf("webchat shell loop: unexpected judge action %v during round %d", verdict.Action, round)
 		}
 	}
-	fmt.Fprintf(os.Stderr, "⚠️ %s 的 `<shell>` 块轮次超过 %d 上限，已返回中间结果\n", roleName, handleWebChatMaxShellRounds)
+	diagnosticf("⚠️ %s 的 `<shell>` 块轮次超过 %d 上限，已返回中间结果\n", roleName, handleWebChatMaxShellRounds)
 	return cleanExit()
 }

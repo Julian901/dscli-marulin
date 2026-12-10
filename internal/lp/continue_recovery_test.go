@@ -913,6 +913,8 @@ func TestContinueRecoveryRegenerateTimeoutNamesAction(t *testing.T) {
 // during the pending window are hold-only by design; without the reset they
 // would leak into the next unpended run and trip the cap on its first hiccup.
 func TestContinueRecoveryRegenResumeResetsFailureRun(t *testing.T) {
+	SetDiagnostics(true)
+	t.Cleanup(func() { SetDiagnostics(false) })
 	h := newRecoveryHarness()
 	r := h.newRecovery()
 

@@ -1,6 +1,8 @@
 package lp
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -155,13 +157,15 @@ const (
 	// distinguished from login by the absence alone, so the sign-in
 	// marker gives the fast path while a slow chat page keeps polling.
 	jsChatReadyState = `(() => {
-		const ta = document.querySelector('textarea');
-		if (ta) {
+        if (/^\/(sign_in|sign-in|login)(?:\/|$)/.test(location.pathname)) return 'login';
+        const visible=n=>{const r=n.getBoundingClientRect(),s=getComputedStyle(n);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};
+        if ([...document.querySelectorAll('input[type="password"], .ds-sign-in-form-wrapper, .ds-sign-in-form')].some(visible)) return 'login';
+        const ta = document.querySelector('textarea');
+        if (ta) {
 			if (ta.offsetParent !== null) return 'ok';
 			const r = ta.getBoundingClientRect();
 			if (r.width > 0 && r.height > 0) return 'ok';
 		}
-		if (document.querySelector('.ds-sign-in-form-wrapper, .ds-sign-in-form')) return 'login';
 		return 'waiting';
 	})()`
 
@@ -276,6 +280,8 @@ const (
 	// message). %s is the sent message.
 	jsLastAnswerAfterFmt = `(() => {
 	const want = %s;
+ const markers=want.match(/\[dscli_turn:[a-f0-9]+\]/g)||[];
+ const turnMarker=markers[markers.length-1];
 	const bubbles = Array.from(document.querySelectorAll('.ds-message'));
 	const ord = new Map();
 	bubbles.forEach(function(b, i) { ord.set(b, i); });
@@ -287,7 +293,7 @@ const (
 		if (b.querySelector('.ds-assistant-message-main-content')) continue;
 		const t = (b.innerText || '');
 		const firstLine = t.split('\n')[0].trim();
-		if (firstLine === want || t.trim().indexOf(want) === 0) { anchor = i; break; }
+		if (turnMarker ? t.includes(turnMarker) : (firstLine === want || t.trim().indexOf(want) === 0)) { anchor = i; break; }
 	}
 	if (anchor < 0) return '';
 	const mains = Array.from(document.querySelectorAll('.ds-message .ds-assistant-message-main-content'));
@@ -322,6 +328,8 @@ const (
 	// falls back to the legacy paths.
 	jsAssistantTextAfterFmt = `(() => {
 	const want = %s;
+ const markers=want.match(/\[dscli_turn:[a-f0-9]+\]/g)||[];
+ const turnMarker=markers[markers.length-1];
 	if (!want || !want.trim()) return [];
 	const bubbles = Array.from(document.querySelectorAll('.ds-message'));
 	const ord = new Map();
@@ -335,7 +343,7 @@ const (
 		if (b.querySelector('.ds-assistant-message-main-content')) continue;
 		const t = (b.innerText || '');
 		const firstLine = t.split('\n')[0].trim();
-		if (firstLine === want || t.trim().indexOf(want) === 0) { anchor = i; break; }
+		if (turnMarker ? t.includes(turnMarker) : (firstLine === want || t.trim().indexOf(want) === 0)) { anchor = i; break; }
 	}
 	if (anchor < 0) return [];
 	const parts = [];
@@ -1195,6 +1203,10 @@ func (s *webChatSession) ensureTab(ctx context.Context) (context.Context, error)
 		tabCtx, tabClose := chromedp.NewContext(allocCtx)
 		s.tabCtx = tabCtx
 		s.stop = func() {
+			// Let Chrome flush cookies and local storage before stopping it.
+			closeCtx, closeCancel := context.WithTimeout(tabCtx, 5*time.Second)
+			_ = chromedp.Cancel(closeCtx)
+			closeCancel()
 			tabClose()
 			cancel()
 		}
@@ -1222,8 +1234,17 @@ func (s *webChatSession) Send(ctx context.Context, conversationURL, message stri
 	}
 	operationCtx, cancel := context.WithCancel(tabCtx)
 	defer cancel()
+	if sink := eventSink(ctx); sink != nil {
+		operationCtx = WithEvents(operationCtx, sink)
+	}
+	operationCtx = withSessionGuard(operationCtx, conversationURL)
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
+	var nonce [12]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return WebChatResult{}, err
+	}
+	message += "\n\n[dscli_turn:" + hex.EncodeToString(nonce[:]) + "]"
 	response, reasoning, finalURL, tokens, err := webchatSend(operationCtx, conversationURL, message, opts, 0)
 	if err != nil {
 		return WebChatResult{}, err
@@ -1306,7 +1327,7 @@ func webchatSend(tabCtx context.Context, conversationURL, message string, opts W
 	actions := []chromedp.Action{
 		chromedp.ActionFunc(func(ctx context.Context) error {
 			if err := webchatGrantClipboard(ctx); err != nil {
-				fmt.Fprintf(os.Stderr, "⚠️ 剪贴板权限设置失败: %v\n", err)
+				diagnosticf("⚠️ 剪贴板权限设置失败: %v\n", err)
 			}
 			return nil
 		}),
@@ -1366,6 +1387,12 @@ func webchatSend(tabCtx context.Context, conversationURL, message string, opts W
 			return nil
 		}),
 
+		chromedp.ActionFunc(func(ctx context.Context) error {
+			if guard, _ := ctx.Value(sessionGuardKey{}).(*sessionGuard); guard != nil {
+				_ = chromedp.Evaluate(jsLatestReasoning, &guard.baselineReasoning).Do(ctx)
+			}
+			return nil
+		}),
 		// Set the textarea value (JS needed for React-controlled inputs).
 		chromedp.ActionFunc(func(ctx context.Context) error {
 			return webchatSetValue(ctx, message)
@@ -1388,32 +1415,18 @@ func webchatSend(tabCtx context.Context, conversationURL, message string, opts W
 		// Capture the final URL (contains conversation ID).
 		chromedp.Location(&finalURL),
 
-		// Reload and re-read the answer from the site's IndexedDB cache:
-		// the site writes the conversation record once per page load, so
-		// a live poll during the send can never see the new round. After
-		// the reload the record is complete (FINISHED) and carries the
-		// ORIGINAL markdown plus the deep-think THINK fragments. IDB is
-		// the authoritative extraction; DOM text is the degraded fallback,
-		// so a slow hydration retries the reload instead of silently
-		// downgrading the answer. Only after all attempts fail does the
-		// DOM-extracted response stay, with an explicit warning.
 		chromedp.ActionFunc(func(ctx context.Context) error {
-			for attempt := 1; attempt <= webChatIDBReadAttempts; attempt++ {
-				if content, think, tk, ok := webchatExtractReloadedIDB(ctx, finalURL, message); ok {
-					response = content
-					reasoning = think
-					tokens = tk
-					return nil
-				}
-				if attempt < webChatIDBReadAttempts {
-					select {
-					case <-ctx.Done():
-						return nil
-					case <-time.After(time.Second):
-					}
-				}
+			if err := ensureSession(ctx); err != nil {
+				return err
 			}
-			fmt.Fprintf(os.Stderr, "⚠️ IndexedDB 提取失败（重试 %d 次），使用 DOM 提取文本，可能不完整\n", webChatIDBReadAttempts)
+			if text, think, tk, ok := currentReplySnapshot(ctx, finalURL, message); ok {
+				response = text
+				reasoning = think
+				tokens = tk
+			}
+			if reasoning == "" {
+				reasoning = collectReasoning(ctx)
+			}
 			return nil
 		}),
 	)
@@ -1423,7 +1436,7 @@ func webchatSend(tabCtx context.Context, conversationURL, message string, opts W
 		// If login is needed and we haven't retried yet, perform login
 		// in the same Chrome session and retry once.
 		if errors.Is(err, ErrLoginRequired) && retry == 0 {
-			fmt.Fprintln(os.Stderr, "🔐 未登录，在浏览器窗口中完成登录...")
+			diagnosticln("🔐 未登录，在浏览器窗口中完成登录...")
 			if loginErr := deepseekLogin(ctx, "", nil, true); loginErr != nil {
 				return "", "", "", 0, fmt.Errorf("webchat login: %w", loginErr)
 			}
@@ -1603,7 +1616,7 @@ func webchatUpload(ctx context.Context, files []string) error {
 		defer prepared.cleanup()
 	}
 	for _, note := range prepared.notes {
-		fmt.Fprintln(os.Stderr, note)
+		diagnosticln(note)
 	}
 	return webchatAttachFiles(ctx, prepared.files)
 }
@@ -1650,7 +1663,7 @@ func webchatAttachFiles(ctx context.Context, files []string) error {
 		return fmt.Errorf("click upload button: %s", msg)
 	}
 	matched, _ := clickResult["matched"].(string)
-	fmt.Fprintf(os.Stderr, "📎 点击上传按钮 (%s)\n", matched)
+	diagnosticf("📎 点击上传按钮 (%s)\n", matched)
 	select {
 	case ev := <-chooserCh:
 		return dom.SetFileInputFiles(files).WithBackendNodeID(ev.BackendNodeID).Do(ctx)
@@ -1684,7 +1697,7 @@ func webchatSetUploadFiles(ctx context.Context, files []string) error {
 	if err := chromedp.SetUploadFiles("input[type='file']", files, chromedp.ByQuery).Do(ctx); err != nil {
 		return fmt.Errorf("set upload files: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "📎 已添加 %d 个附件\n", len(files))
+	diagnosticf("📎 已添加 %d 个附件\n", len(files))
 	for range webUploadReadyWaitAttempts {
 		select {
 		case <-ctx.Done():
@@ -1696,11 +1709,11 @@ func webchatSetUploadFiles(ctx context.Context, files []string) error {
 			continue
 		}
 		if n, _ := countResult["count"].(float64); int(n) >= len(files) {
-			fmt.Fprintf(os.Stderr, "📎 %d 个附件已就绪\n", int(n))
+			diagnosticf("📎 %d 个附件已就绪\n", int(n))
 			return nil
 		}
 	}
-	fmt.Fprintln(os.Stderr, "⚠️ 附件就绪未确认，继续发送")
+	diagnosticln("⚠️ 附件就绪未确认，继续发送")
 	return nil
 }
 
@@ -1820,9 +1833,10 @@ func webchatWait(ctx context.Context, baseline, mdBaseline, sentMessage string) 
 		case <-time.After(webChatPollInterval):
 		}
 
-		if _, err := waitHumanCheck(ctx); err != nil {
+		if err := ensureSession(ctx); err != nil {
 			return "", err
 		}
+		collectReasoning(ctx)
 		current, err := readBodyText(ctx)
 		if err != nil {
 			continue // tolerate transient errors
@@ -2161,7 +2175,7 @@ func (r *continueRecovery) step(ctx context.Context, body string, answer func() 
 	if derr != nil {
 		if !r.warnedContinue {
 			r.warnedContinue = true
-			fmt.Fprintf(os.Stderr, "⚠️ 检测「继续生成」按钮失败（将继续轮询）: %v\n", derr)
+			diagnosticf("⚠️ 检测「继续生成」按钮失败（将继续轮询）: %v\n", derr)
 		}
 		// Deliberately hold-only, with NO failure cap that fails the round:
 		// detection runs on every poll, including healthy ones, so escalating
@@ -2213,7 +2227,7 @@ func (r *continueRecovery) stepRegenerate(ctx context.Context, body string, answ
 	if derr != nil {
 		if !r.warnedRegen {
 			r.warnedRegen = true
-			fmt.Fprintf(os.Stderr, "⚠️ 检测「重新生成」按钮失败（将继续轮询）: %v\n", derr)
+			diagnosticf("⚠️ 检测「重新生成」按钮失败（将继续轮询）: %v\n", derr)
 		}
 		r.regenDetectFailures++
 		// A pending resume keeps holding until its deadline: the click is in
@@ -2327,7 +2341,7 @@ func (r *continueRecovery) click(ctx context.Context, d continueDetect, body str
 	r.clicks++
 	r.warnedContinue = false
 	r.armResume(pendingContinue, body, answer)
-	fmt.Fprintf(os.Stderr, "🔄 检测到生成中断（%s），已点击「继续生成」继续（%d/%d）...\n", d.label, r.clicks, webChatMaxContinues)
+	diagnosticf("🔄 检测到生成中断（%s），已点击「继续生成」继续（%d/%d）...\n", d.label, r.clicks, webChatMaxContinues)
 	return true, nil
 }
 
@@ -2345,7 +2359,7 @@ func (r *continueRecovery) clickRegen(ctx context.Context, d regenerateDetect, b
 	}
 	r.regenClicks++
 	r.armResume(pendingRegen, body, answer)
-	fmt.Fprintf(os.Stderr, "🔄 检测到生成中断（已停止、无输出），已点击「重新生成」重试（%d/%d）...\n", r.regenClicks, webChatMaxRegenerates)
+	diagnosticf("🔄 检测到生成中断（已停止、无输出），已点击「重新生成」重试（%d/%d）...\n", r.regenClicks, webChatMaxRegenerates)
 	return true, nil
 }
 
@@ -2359,7 +2373,7 @@ func (r *continueRecovery) dispatchClick(ctx context.Context, what string, x, y 
 	r.lastAt = r.nowFn()
 	if cerr := r.clickFn(ctx, x, y); cerr != nil {
 		r.failures++
-		fmt.Fprintf(os.Stderr, "⚠️ 点击%s失败（连续第 %d 次）: %v\n", what, r.failures, cerr)
+		diagnosticf("⚠️ 点击%s失败（连续第 %d 次）: %v\n", what, r.failures, cerr)
 		if r.failures >= webChatMaxContinueClickFailures {
 			// Wrap BOTH the retryable sentinel and the last CDP error so errors.Is can
 			// reach either one.
@@ -2507,7 +2521,7 @@ func sendAckStep(
 		if *resendCount > webChatMaxResends {
 			return webChatAbort, fmt.Errorf("%w: 自动重发 %d 次仍失败", ErrSendRejected, *resendCount-1)
 		}
-		fmt.Fprintf(os.Stderr, "🔄 消息未被接受，重新发送（%d/%d）...\n", *resendCount, webChatMaxResends)
+		diagnosticf("🔄 消息未被接受，重新发送（%d/%d）...\n", *resendCount, webChatMaxResends)
 		*ackPolls = 0
 		*lastResendAt = seams.nowFn()
 		return webChatNextPoll, nil
@@ -2610,7 +2624,7 @@ func resendStep(ctx context.Context, seams resendSeams, in resendInput) (handled
 		return false, fmt.Errorf("%w: 自动重发 %d 次仍失败（%s）", ErrServerBusy, *in.resendCount-1, matched)
 	}
 	*in.lastResendAt = seams.nowFn()
-	fmt.Fprintf(os.Stderr, "🔄 检测到发送失败（%s），自动重发（%d/%d）...\n", matched, *in.resendCount, webChatMaxResends)
+	diagnosticf("🔄 检测到发送失败（%s），自动重发（%d/%d）...\n", matched, *in.resendCount, webChatMaxResends)
 	*in.ackPolls = 0
 	*in.stableCount = 0
 	*in.emptyStableCount = 0
@@ -2705,22 +2719,13 @@ func stabilityStep(ctx context.Context, in stabilityInput) (done bool, resp stri
 			// reasoning, no UI chrome. It cannot restore markdown, so it
 			// only runs when the main path's reconstruction failed.
 			fallback := cleanBodyResponse(lastAnswerText(ctx, in.sentMessage))
-			if fallback == "" {
-				// Fallback 2: body text after the sent message (anchored on
-				// the deep-think marker / the message itself), then clean up
-				// known artifact patterns. Only accept clean, complete text;
-				// keep polling on fragments instead of aborting on a
-				// mid-response pause.
-				fallback = cleanBodyResponse(extractAfterMessage(in.current, in.sentMessage))
-			}
-			if fallback == "" {
-				// Fallback 3 (last resort): the legacy extraction over ALL
-				// main-content blocks minus the pre-send baseline. The send
-				// navigates and rebuilds the page, so the baseline prefix is
-				// unreliable and this path can carry pre-send history - it
-				// survives only for layouts where the message-bubble anchor
-				// is missing.
-				fallback = stripBaselinePrefix(getAssistantText(ctx), in.mdBaseline)
+			var url string
+			_ = chromedp.Location(&url).Do(ctx)
+			if text, think, _, ok := currentReplySnapshot(ctx, url, in.sentMessage); ok {
+				fallback = text
+				if think != "" {
+					emit(ctx, "reasoning", think)
+				}
 			}
 			// The body path also picks up code-block toolbar labels; strip
 			// them like the .ds-markdown path does.
@@ -3114,7 +3119,7 @@ func parseTailResult(result map[string]any) (content, status, tailRole, reason s
 	return content, status, tailRole, "", true
 }
 
-// webchatExtractReloadedIDB reloads the conversation page and reads THIS
+// Legacy diagnostic helper (not used by the application): reloads and reads THIS
 // round's answer from the site's IndexedDB cache — the structured source
 // with the ORIGINAL markdown (RESPONSE fragments), the deep-think
 // reasoning (THINK fragments) and this round's token count (the

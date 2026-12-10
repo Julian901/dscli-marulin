@@ -19,7 +19,6 @@ package lp
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"unicode"
 
@@ -263,10 +262,10 @@ func (r *repeatRecovery) startInterrupt(ctx context.Context, in repeatInput) (re
 		r.phase = repeatPhaseSpent
 		return r.giveUp(ctx)
 	}
-	fmt.Fprintln(os.Stderr, "🛑 检测到输出无限重复（endless repetition），正在停止生成…")
+	diagnosticln("🛑 检测到输出无限重复（endless repetition），正在停止生成…")
 	d, err := r.stopFn()(ctx)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "⚠️ 检测「停止生成」按钮失败（改为直接发送 CALM DOWN 提示）: %v\n", err)
+		diagnosticf("⚠️ 检测「停止生成」按钮失败（改为直接发送 CALM DOWN 提示）: %v\n", err)
 		r.phase = repeatPhaseSending
 		return r.stepSending(ctx, in)
 	}
@@ -277,12 +276,12 @@ func (r *repeatRecovery) startInterrupt(ctx context.Context, in repeatInput) (re
 		return r.stepSending(ctx, in)
 	}
 	if !d.present || !d.clickable {
-		fmt.Fprintf(os.Stderr, "⚠️ 「停止生成」按钮不可用（present=%v clickable=%v），直接发送 CALM DOWN 提示\n", d.present, d.clickable)
+		diagnosticf("⚠️ 「停止生成」按钮不可用（present=%v clickable=%v），直接发送 CALM DOWN 提示\n", d.present, d.clickable)
 		r.phase = repeatPhaseSending
 		return r.stepSending(ctx, in)
 	}
 	if err := r.clickFn()(ctx, d.x, d.y); err != nil {
-		fmt.Fprintf(os.Stderr, "⚠️ 点击「停止生成」失败（改为直接发送 CALM DOWN 提示）: %v\n", err)
+		diagnosticf("⚠️ 点击「停止生成」失败（改为直接发送 CALM DOWN 提示）: %v\n", err)
 		r.phase = repeatPhaseSending
 		return r.stepSending(ctx, in)
 	}
@@ -323,7 +322,7 @@ func (r *repeatRecovery) stepSending(ctx context.Context, in repeatInput) (repea
 	// still holds the PREVIOUS nudge's bubble, which would otherwise satisfy
 	// this nudge's confirmation instantly.
 	r.nudgeSeenBefore = strings.Count(in.current, webChatCalmDownNudge)
-	fmt.Fprintf(os.Stderr, "📨 已回复 `CALM DOWN! NO PANIC!`，等待模型继续（第 %d/%d 次）…\n", r.used, r.budget())
+	diagnosticf("📨 已回复 `CALM DOWN! NO PANIC!`，等待模型继续（第 %d/%d 次）…\n", r.used, r.budget())
 	return repeatAction{
 		kind:       repeatNudged,
 		message:    webChatCalmDownNudge,
@@ -391,11 +390,11 @@ func (r *repeatRecovery) stepSpent(ctx context.Context, in repeatInput) (repeatA
 // still-running generation, then ErrTruncated so the caller's existing
 // truncated-reply policy takes over.
 func (r *repeatRecovery) giveUp(ctx context.Context) (repeatAction, error) {
-	fmt.Fprintf(os.Stderr, "⚠️ 无限重复未被打断（已发送 %d 次 CALM DOWN 提示）\n", r.used)
+	diagnosticf("⚠️ 无限重复未被打断（已发送 %d 次 CALM DOWN 提示）\n", r.used)
 	if r.activeFn()(ctx) {
 		if d, err := r.stopFn()(ctx); err == nil && d.present && d.clickable {
 			if cerr := r.clickFn()(ctx, d.x, d.y); cerr != nil {
-				fmt.Fprintf(os.Stderr, "⚠️ 点击「停止生成」失败: %v\n", cerr)
+				diagnosticf("⚠️ 点击「停止生成」失败: %v\n", cerr)
 			}
 		}
 	}

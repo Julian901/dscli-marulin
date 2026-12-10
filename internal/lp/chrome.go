@@ -21,10 +21,10 @@ func findChrome() (string, error) {
 		return path, nil
 	}
 	for _, name := range []string{
+		"google-chrome-stable",
+		"google-chrome",
 		"chromium",
 		"chromium-browser",
-		"google-chrome",
-		"google-chrome-stable",
 		"chrome",
 	} {
 		if path, err := exec.LookPath(name); err == nil {
@@ -32,6 +32,10 @@ func findChrome() (string, error) {
 		}
 	}
 	home, _ := os.UserHomeDir()
+	stable := filepath.Join(home, ".local", "share", "dscli-marulin", "chrome", "opt", "google", "chrome", "chrome")
+	if info, err := os.Stat(stable); err == nil && !info.IsDir() {
+		return stable, nil
+	}
 	for _, pattern := range []string{"chromium-*/chrome-linux64/chrome", "chromium-*/chrome-linux/chrome"} {
 		matches, _ := filepath.Glob(filepath.Join(home, ".cache", "ms-playwright", pattern))
 		if len(matches) > 0 {
@@ -94,29 +98,6 @@ func NetworkCheck(rawURL string) error {
 	return nil
 }
 
-// chromiumEnvClear returns chromedp.Env entries that blank out proxy
-// environment variables inherited from the parent process. Chromium
-// builds that honor http_proxy/https_proxy (e.g. CachyOS/Arch) route
-// webchat through an SSH tunnel whose exit IP the CloudFront WAF answers
-// with an empty 202 body, making navigation fail with
-// net::ERR_EMPTY_RESPONSE. Go's os/exec keeps only the LAST value of
-// duplicate env keys and chromedp merges Env() entries after
-// os.Environ(), so the blank entries reliably win. NO_PROXY is kept
-// untouched: it only lists direct-connect exemptions and is safe.
-// Intentional trade-off: the managed browser always goes direct, even when
-// the user's shell relies on a corporate proxy; proxy needs must be wired
-// per-launch (e.g. a --proxy-server flag) rather than via env vars.
-func chromiumEnvClear() []string {
-	return []string{
-		"http_proxy=",
-		"https_proxy=",
-		"all_proxy=",
-		"HTTP_PROXY=",
-		"HTTPS_PROXY=",
-		"ALL_PROXY=",
-	}
-}
-
 // chromiumExecAllocatorOptions builds the chromedp ExecAllocator options
 // for launching the managed Chrome. Only NewChromium uses it; it is
 // extracted so the flag/env wiring stays in one place.
@@ -126,12 +107,9 @@ func chromiumExecAllocatorOptions(chromePath, userDataDir string) []chromedp.Exe
 		chromedp.UserDataDir(userDataDir),
 		chromedp.Flag("headless", !desktopAvailable()),
 		chromedp.Flag("start-minimized", desktopAvailable()),
-		chromedp.Flag("disable-blink-features", "AutomationControlled"),
 		chromedp.Flag("no-first-run", true),
 		chromedp.Flag("no-default-browser-check", true),
 		chromedp.Flag("disable-session-crashed-bubble", true),
-		chromedp.NoSandbox,
-		chromedp.Env(chromiumEnvClear()...),
 	}
 }
 

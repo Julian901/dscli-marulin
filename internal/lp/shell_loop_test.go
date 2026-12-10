@@ -97,6 +97,8 @@ func TestHandleWebChatShellLoopExecutesAndFeedsBack(t *testing.T) {
 // requested files follow in the listed order, and the stderr audit line
 // counts them.
 func TestHandleWebChatShellLoopAttachesBlockFiles(t *testing.T) {
+	SetDiagnostics(true)
+	t.Cleanup(func() { SetDiagnostics(false) })
 	origSend, origExec := handleWebChatSend, handleWebChatExecShell
 	t.Cleanup(func() { handleWebChatSend, handleWebChatExecShell = origSend, origExec })
 
@@ -571,6 +573,9 @@ func TestHandleWebChatResumeShellMultiTurn(t *testing.T) {
 // it and yields everything written. The writes in the shell loop are tiny,
 // so a single ReadAll after closing the writer cannot deadlock.
 func captureStderr(t *testing.T) func() string {
+	previous := diagnostics.Load()
+	SetDiagnostics(true)
+	t.Cleanup(func() { SetDiagnostics(previous) })
 	t.Helper()
 	orig := os.Stderr
 	r, w, err := os.Pipe()
@@ -614,6 +619,8 @@ var shellBlockPythonTest = strings.Join([]string{
 // scriptN.py (never the old fixed .sh), while the attachment keeps
 // scriptN.txt.
 func TestHandleWebChatShellLoopModeFileNames(t *testing.T) {
+	SetDiagnostics(true)
+	t.Cleanup(func() { SetDiagnostics(false) })
 	origSend, origExec := handleWebChatSend, handleWebChatExecShell
 	t.Cleanup(func() { handleWebChatSend, handleWebChatExecShell = origSend, origExec })
 

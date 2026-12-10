@@ -14,5 +14,5 @@ func RenderPromptForRoleWithShellTool(_ context.Context, role, tools string) str
 	if instruction == "" {
 		instruction = "You are a coding assistant. Complete the user's request and verify your work."
 	}
-	return instruction + "\nReply in the user's language. Images attached to this chat are visual inputs: inspect them directly. Never read their binary bytes with cat, read_text, or source-code tools. For a local image not yet attached use the attach mode described below. Never invent image contents.\n\n" + tools
+	return instruction + "\nReply in the user's language. Ignore dscli_turn transport markers; never echo them. Execute at most one shell block per reply; after tool feedback continue from the completed step without repeating previous scripts. Images attached to this chat are visual inputs: inspect them directly. Never read their binary bytes with cat, read_text, or source-code tools. For a local image not yet attached use the attach mode described below. Never invent image contents.\n\n" + tools
 }

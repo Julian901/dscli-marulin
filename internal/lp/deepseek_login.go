@@ -45,7 +45,7 @@ func deepseekLogin(tabCtx context.Context, phone string, codeReader func() (stri
 	loginCtx, loginCancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer loginCancel()
 
-	fmt.Fprintf(os.Stderr, "🌐 正在打开 DeepSeek 登录页...\n")
+	diagnosticf("🌐 正在打开 DeepSeek 登录页...\n")
 
 	if err := chromedp.Run(
 		loginCtx,
@@ -63,7 +63,7 @@ func deepseekLogin(tabCtx context.Context, phone string, codeReader func() (stri
 	}
 	if !strings.Contains(currentURL, "sign_in") {
 		// Already logged in — just save cookies and return.
-		fmt.Fprintf(os.Stderr, "✅ 已处于登录状态（当前页面: %s）\n", currentURL)
+		diagnosticf("✅ 已处于登录状态（当前页面: %s）\n", currentURL)
 		return saveDeepSeekCookies(loginCtx)
 	}
 
@@ -75,14 +75,14 @@ func deepseekLogin(tabCtx context.Context, phone string, codeReader func() (stri
 	// --- Automated (headless) login flow below ---
 
 	// Step 1: Enter phone number.
-	fmt.Fprintf(os.Stderr, "📱 正在输入手机号 %s ...\n", phone)
+	diagnosticf("📱 正在输入手机号 %s ...\n", phone)
 	if err := setInputValue(loginCtx, "input[type='tel']", 0, phone); err != nil {
 		return fmt.Errorf("输入手机号失败: %w", err)
 	}
 	chromedp.Run(loginCtx, chromedp.Sleep(500*time.Millisecond))
 
 	// Step 2: Click "Send code" / "发送验证码".
-	fmt.Fprintf(os.Stderr, "📤 正在发送验证码...\n")
+	diagnosticf("📤 正在发送验证码...\n")
 	if err := clickButtonByText(loginCtx, "发送验证码", "Send code"); err != nil {
 		return fmt.Errorf("发送验证码失败: %w", err)
 	}
@@ -98,20 +98,20 @@ func deepseekLogin(tabCtx context.Context, phone string, codeReader func() (stri
 	}
 
 	// Step 4: Enter verification code.
-	fmt.Fprintf(os.Stderr, "🔢 正在输入验证码...\n")
+	diagnosticf("🔢 正在输入验证码...\n")
 	if err := setCodeInput(loginCtx, code); err != nil {
 		return fmt.Errorf("输入验证码失败: %w", err)
 	}
 	chromedp.Run(loginCtx, chromedp.Sleep(500*time.Millisecond))
 
 	// Step 5: Click "Log in" / "登录".
-	fmt.Fprintf(os.Stderr, "🔑 正在登录...\n")
+	diagnosticf("🔑 正在登录...\n")
 	if err := clickButtonByText(loginCtx, "登录", "Log in"); err != nil {
 		return fmt.Errorf("点击登录按钮失败: %w", err)
 	}
 
 	// Step 6: Wait for redirect away from sign_in page.
-	fmt.Fprintf(os.Stderr, "⏳ 等待登录完成...\n")
+	diagnosticf("⏳ 等待登录完成...\n")
 	return waitForLoginComplete(loginCtx, maxLoginWait)
 }
 
@@ -174,8 +174,8 @@ func saveDeepSeekCookies(ctx context.Context) error {
 		return fmt.Errorf("写入 cookie 文件失败: %w", err)
 	}
 
-	fmt.Fprintf(os.Stderr, "💾 Cookies 已保存到 %s\n", cookiePath)
-	fmt.Fprintf(os.Stderr, "   共 %d 个 cookie\n", len(entries))
+	diagnosticf("💾 Cookies 已保存到 %s\n", cookiePath)
+	diagnosticf("   共 %d 个 cookie\n", len(entries))
 
 	return nil
 }
@@ -187,16 +187,16 @@ func deepseekLoginManual(ctx context.Context) error {
 	span, ctx := clog.StartSpanFromContext(ctx, "deepseekLoginManual")
 	defer span.Finish()
 
-	fmt.Fprintf(os.Stderr, "\n")
-	fmt.Fprintf(os.Stderr, "┌─────────────────────────────────────────────┐\n")
-	fmt.Fprintf(os.Stderr, "│  请在弹出的浏览器窗口中手动完成登录:        │\n")
-	fmt.Fprintf(os.Stderr, "│  1. 输入手机号                               │\n")
-	fmt.Fprintf(os.Stderr, "│  2. 完成滑块验证码                           │\n")
-	fmt.Fprintf(os.Stderr, "│  3. 点击「发送验证码」                       │\n")
-	fmt.Fprintf(os.Stderr, "│  4. 输入短信验证码                           │\n")
-	fmt.Fprintf(os.Stderr, "│  5. 点击「登录」                             │\n")
-	fmt.Fprintf(os.Stderr, "└─────────────────────────────────────────────┘\n")
-	fmt.Fprintf(os.Stderr, "\n⏳ 等待登录完成（检测到跳转后自动继续）...\n")
+	diagnosticf("\n")
+	diagnosticf("┌─────────────────────────────────────────────┐\n")
+	diagnosticf("│  请在弹出的浏览器窗口中手动完成登录:        │\n")
+	diagnosticf("│  1. 输入手机号                               │\n")
+	diagnosticf("│  2. 完成滑块验证码                           │\n")
+	diagnosticf("│  3. 点击「发送验证码」                       │\n")
+	diagnosticf("│  4. 输入短信验证码                           │\n")
+	diagnosticf("│  5. 点击「登录」                             │\n")
+	diagnosticf("└─────────────────────────────────────────────┘\n")
+	diagnosticf("\n⏳ 等待登录完成（检测到跳转后自动继续）...\n")
 
 	// Use the full remaining context time (up to 5 min) for the wait,
 	// not the short 30s maxLoginWait used in automated mode.
@@ -224,7 +224,7 @@ func waitForLoginComplete(ctx context.Context, timeout time.Duration) error {
 				continue
 			}
 			if !strings.Contains(url, "sign_in") {
-				fmt.Fprintf(os.Stderr, "✅ 登录成功！\n")
+				diagnosticf("✅ 登录成功！\n")
 				return saveDeepSeekCookies(ctx)
 			}
 			// Check for error messages on the page.
@@ -281,9 +281,9 @@ func readCodeFromFile() (string, error) {
 	// Clean up any stale file from a previous run.
 	os.Remove(codeFilePath)
 
-	fmt.Fprintf(os.Stderr, "\n📱 请输入 6 位短信验证码\n")
-	fmt.Fprintf(os.Stderr, "   将验证码写入 %s 以继续:\n", codeFilePath)
-	fmt.Fprintf(os.Stderr, "   echo 123456 > %s\n\n", codeFilePath)
+	diagnosticf("\n📱 请输入 6 位短信验证码\n")
+	diagnosticf("   将验证码写入 %s 以继续:\n", codeFilePath)
+	diagnosticf("   echo 123456 > %s\n\n", codeFilePath)
 
 	deadline := time.After(5 * time.Minute)
 	ticker := time.NewTicker(2 * time.Second)
@@ -297,7 +297,7 @@ func readCodeFromFile() (string, error) {
 			data, err := os.ReadFile(codeFilePath)
 			if err != nil {
 				if !os.IsNotExist(err) {
-					fmt.Fprintf(os.Stderr, "⚠️  读取 %s 失败: %v\n", codeFilePath, err)
+					diagnosticf("⚠️  读取 %s 失败: %v\n", codeFilePath, err)
 				}
 				continue
 			}
@@ -307,7 +307,7 @@ func readCodeFromFile() (string, error) {
 			}
 			// Clean up after successful read.
 			os.Remove(codeFilePath)
-			fmt.Fprintf(os.Stderr, "✅ 已读取验证码: %s\n", strings.Repeat("*", len(code)))
+			diagnosticf("✅ 已读取验证码: %s\n", strings.Repeat("*", len(code)))
 			return code, nil
 		}
 	}

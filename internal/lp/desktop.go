@@ -90,7 +90,7 @@ func waitHumanCheck(ctx context.Context) (bool, error) {
 		return true, fmt.Errorf("CAPTCHA requires a desktop browser; reopen dscli in your desktop session")
 	}
 	_ = setBrowserVisible(ctx, true)
-	fmt.Fprintln(os.Stderr, "CAPTCHA: пройдите проверку в браузере. Ожидаю…")
+	notice(ctx, "CAPTCHA: пройдите проверку в браузере. Ожидаю…")
 	deadline := time.NewTimer(10 * time.Minute)
 	defer deadline.Stop()
 	for {
@@ -103,6 +103,7 @@ func waitHumanCheck(ctx context.Context) (bool, error) {
 		}
 		if err := chromedp.Evaluate(jsHumanCheck, &challenge).Do(ctx); err == nil && !challenge {
 			_ = setBrowserVisible(ctx, false)
+			emit(ctx, "status", "Проверка пройдена. Продолжаю…")
 			return true, nil
 		}
 	}
@@ -113,7 +114,7 @@ func waitDesktopLogin(ctx context.Context) error {
 		return ErrLoginRequired
 	}
 	_ = setBrowserVisible(ctx, true)
-	fmt.Fprintln(os.Stderr, "Войдите в DeepSeek в открывшемся браузере. Ожидаю…")
+	notice(ctx, "Вход в DeepSeek истёк. Войдите в открывшемся браузере — текущий диалог сохранён.")
 	deadline := time.NewTimer(10 * time.Minute)
 	defer deadline.Stop()
 	for {
@@ -123,6 +124,7 @@ func waitDesktopLogin(ctx context.Context) error {
 				return err
 			}
 			_ = setBrowserVisible(ctx, false)
+			emit(ctx, "status", "Вход восстановлен. Продолжаю…")
 			return nil
 		}
 		select {
@@ -169,4 +171,36 @@ func openChat(ctx context.Context, url string) error {
 		}
 	}
 	return nil
+}
+
+type sessionGuardKey struct{}
+type sessionGuard struct{ resumeURL, baselineReasoning, lastReasoning string }
+
+func withSessionGuard(ctx context.Context, url string) context.Context {
+	return context.WithValue(ctx, sessionGuardKey{}, &sessionGuard{resumeURL: url})
+}
+
+// Checked before extracting any text as an assistant reply, not after a timeout.
+func ensureSession(ctx context.Context) error {
+	var state, url string
+	if err := chromedp.Evaluate(jsChatReadyState, &state).Do(ctx); err != nil {
+		return ctx.Err()
+	}
+	_ = chromedp.Location(&url).Do(ctx)
+	guard, _ := ctx.Value(sessionGuardKey{}).(*sessionGuard)
+	if guard != nil && ConversationIDFromURL(url) != "" {
+		guard.resumeURL = url
+	}
+	if state == "login" {
+		if err := waitDesktopLogin(ctx); err != nil {
+			return err
+		}
+		if guard != nil && guard.resumeURL != "" {
+			if err := openChat(ctx, guard.resumeURL); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := waitHumanCheck(ctx)
+	return err
 }

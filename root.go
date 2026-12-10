@@ -20,6 +20,7 @@ var rootCmd = &cobra.Command{
 		outfmt.SetOutputWriter(cmd.OutOrStdout())
 		outfmt.SetColorEnabled(!color)
 		outfmt.SetVerbose(verbose)
+		lp.SetDiagnostics(verbose)
 		if org {
 			outfmt.SetOutputMode("org")
 		} else {

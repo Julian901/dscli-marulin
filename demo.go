@@ -1,19 +1,28 @@
 package main
 
 import (
+	"context"
 	"fmt"
-	"github.com/Julian901/dscli-marulin/internal/lp"
 	"github.com/spf13/cobra"
-	"os"
 )
 
 func init() {
 	rootCmd.AddCommand(&cobra.Command{Use: "demo", Hidden: true, Run: func(*cobra.Command, []string) {
-		banner(os.Stdout)
-		fmt.Println("❯ /resume")
-		chats := []lp.ConversationInfo{{ID: "demo-1", Title: "Портфолио — обновление проекта", URL: "demo-1"}, {ID: "demo-2", Title: "Лендинг студии", URL: "demo-2"}, {ID: "demo-3", Title: "Анализ данных", URL: "demo-3"}}
-		_, _ = chooseConversation(chats, func(prompt string) (string, error) { fmt.Println(prompt + "2"); return "2", nil }, os.Stdout)
-		showPreview(os.Stdout, lp.ConversationInfo{Title: "Лендинг студии", Messages: []lp.ChatMessage{{Role: "user", Text: "Добавь форму обратной связи и проверь мобильную версию."}, {Role: "assistant", Text: "Форма добавлена. Проверка мобильной версии прошла."}}})
-		fmt.Println("❯ [Image 1] Сделай кнопку как на изображении")
+		m := newChatUI(context.Background())
+		defer m.client.Close()
+		m.workspace = "~/project"
+		m.width = 104
+		m.height = 27
+		m.viewport.Width = 104
+		m.viewport.Height = 18
+		m.editor.SetWidth(104)
+		m.entries = []uiEntry{
+			{role: "Открыт чат", text: "Лендинг студии"},
+			{role: "user", text: "Добавь форму обратной связи и проверь мобильную версию."},
+			{role: "assistant", text: "Форма добавлена. Проверка мобильной версии прошла.", reasoning: []string{"Проверяю форму и мобильную разметку. Это демонстрационный текст скрытой панели."}},
+		}
+		m.editor.SetValue("[Image 1] Сделай кнопку как на изображении")
+		m.refresh(false)
+		fmt.Println(m.View())
 	}})
 }

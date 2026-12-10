@@ -107,7 +107,10 @@ func (c *Client) Chats(ctx context.Context) ([]ConversationInfo, error) {
 	}
 	// Local chats are immediately usable, even before the browser has started.
 	// Sidebar discovery also makes conversations created outside dscli selectable.
-	tab, err := c.session.ensureTab(c.ctx)
+	tab, cleanup, err := c.operation(ctx)
+	if cleanup != nil {
+		defer cleanup()
+	}
 	if err != nil {
 		return chats, err
 	}
@@ -147,13 +150,17 @@ func (c *Client) Chats(ctx context.Context) ([]ConversationInfo, error) {
 }
 
 // Load is read-only. --keep still uses Resume and executes pending shell blocks.
-func (c *Client) Load(keep string) (ConversationInfo, error) {
+func (c *Client) Load(keep string) (ConversationInfo, error) { return c.LoadContext(c.ctx, keep) }
+func (c *Client) LoadContext(request context.Context, keep string) (ConversationInfo, error) {
 	_ = ImportPythonChats()
 	url, err := resolveConversation(keep)
 	if err != nil {
 		return ConversationInfo{}, err
 	}
-	tab, err := c.session.ensureTab(c.ctx)
+	tab, cleanup, err := c.operation(request)
+	if cleanup != nil {
+		defer cleanup()
+	}
 	if err != nil {
 		return ConversationInfo{}, err
 	}
@@ -203,6 +210,7 @@ func (c *Client) Load(keep string) (ConversationInfo, error) {
 	return ConversationInfo{ID: id, URL: url, Title: entry.Title, UpdatedAt: entry.UpdatedAt, Messages: entry.Messages}, nil
 }
 func visibleMessage(role, text string) string {
+	text = strings.TrimSpace(turnMarkerRE.ReplaceAllString(text, ""))
 	if strings.EqualFold(role, "ASSISTANT") {
 		raw := strings.TrimSpace(text)
 		raw = strings.TrimPrefix(raw, "```json")
@@ -321,4 +329,20 @@ func (c *Client) Stop() {
 	if c.session.tabCtx != nil {
 		_ = chromedp.Run(c.session.tabCtx, chromedp.Evaluate(jsStopGeneration, nil))
 	}
+}
+
+func (c *Client) operation(request context.Context) (context.Context, func(), error) {
+	tab, err := c.session.ensureTab(c.ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err = chromedp.Run(tab); err != nil {
+		return nil, nil, err
+	}
+	operation, cancel := context.WithCancel(tab)
+	stop := context.AfterFunc(request, cancel)
+	if sink := eventSink(request); sink != nil {
+		operation = WithEvents(operation, sink)
+	}
+	return operation, func() { stop(); cancel() }, nil
 }

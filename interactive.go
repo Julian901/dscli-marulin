@@ -14,7 +14,6 @@ import (
 	"unicode"
 
 	"github.com/Julian901/dscli-marulin/internal/lp"
-	"github.com/Julian901/dscli-marulin/internal/outfmt"
 	"github.com/Julian901/dscli-marulin/internal/version"
 	"golang.org/x/term"
 )
@@ -175,86 +174,6 @@ func chooseConversation(chats []lp.ConversationInfo, ask func(string) (string, e
 			return chats[n-1].URL, nil
 		}
 		fmt.Fprintf(w, "Введите число от 1 до %d или 0.\n", len(chats))
-	}
-}
-func interactive(ctx context.Context) error {
-	if !isTerminal(os.Stdin) {
-		return fmt.Errorf("для интерактивного чата нужен терминал; используйте dscli webchat \"сообщение\"")
-	}
-	banner(os.Stdout)
-	input := newChatInput()
-	client := lp.NewClient(ctx)
-	defer client.Close()
-	outfmt.SetOutputWriter(os.Stdout)
-	keep := ""
-	for {
-		raw, err := input.read("❯ ")
-		if errors.Is(err, io.EOF) {
-			fmt.Println()
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
-			continue
-		}
-		switch {
-		case raw == "/exit" || raw == "/quit":
-			return nil
-		case raw == "/help":
-			fmt.Println("/resume — выбрать чат; /resume last — последний\n/new — новый чат; /exit — выход\nCtrl+V — изображение или текст; Enter — отправить\nwebchat --keep=last возобновляет незавершённые команды.")
-			continue
-		case raw == "/new":
-			keep = ""
-			fmt.Println("Новый чат. Напишите сообщение.")
-			continue
-		case raw == "/resume" || raw == "/resume last":
-			selected := "last"
-			if raw == "/resume" {
-				chats, err := client.Chats(ctx)
-				if err != nil {
-					fmt.Fprintln(os.Stderr, err)
-					continue
-				}
-				selected, err = chooseConversation(chats, input.read, os.Stdout)
-				if err != nil || selected == "" {
-					continue
-				}
-			}
-			chat, err := client.Load(selected)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				continue
-			}
-			keep = chat.URL
-			showPreview(os.Stdout, chat)
-			continue
-		case strings.HasPrefix(raw, "/"):
-			fmt.Println("Неизвестная команда. /help — список команд.")
-			continue
-		}
-		text, images := input.attachments(raw)
-		request, cancel := signal.NotifyContext(ctx, os.Interrupt)
-		result, err := client.Send(request, text, lp.WebChatOptions{Keep: keep, Role: "dev", Attachments: images})
-		cancel()
-		if err != nil {
-			client.Stop()
-			if url := client.CurrentURL(); url != "" {
-				keep = url
-				_ = client.Remember(keep, "", text, "")
-			}
-			fmt.Fprintln(os.Stderr, "Ошибка:", err)
-			continue
-		}
-		if result.URL != "" {
-			keep = result.URL
-			_ = client.Remember(keep, "", text, result.Content)
-		}
-		if !result.Printed {
-			fmt.Println(result.Content)
-		}
 	}
 }
 func loginBrowser(ctx context.Context) error {
