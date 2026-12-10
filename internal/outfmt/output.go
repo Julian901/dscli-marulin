@@ -593,7 +593,9 @@ func PrintUserContent(ctx context.Context, content string) {
 			Println(content)
 			Println()
 		} else {
-			Printf("\n🕐%s  👤 %s\n\n", now, content)
+			Printf("\n🕐%s  👤\n\n", now)
+			Println(content)
+			Println()
 		}
 	}
 	Println("------")

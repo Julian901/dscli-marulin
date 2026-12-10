@@ -2,6 +2,7 @@ package outfmt
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -524,4 +525,18 @@ func TestFormatChatHeaderWithRole(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The formatter must work without a Git identity (as on a clean CI machine).
+func TestUserHeadingWithoutIdentityUsesSelectedFormat(t *testing.T) {
+	previousWriter := outputWriter
+	previousMode := GetOutputMode()
+	defer func() { SetOutputWriter(previousWriter); SetOutputMode(previousMode) }()
+	var out bytes.Buffer
+	SetOutputWriter(&out)
+	SetOutputMode("org")
+	PrintUserContent(context.Background(), "## Heading")
+	if strings.Contains(out.String(), "## Heading") || !strings.Contains(out.String(), "** Heading") {
+		t.Fatal(out.String())
+	}
 }
