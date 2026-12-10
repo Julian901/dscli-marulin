@@ -38,7 +38,7 @@ func main() {
 	ctx, timeout := context.WithTimeout(ctx, 30*time.Second)
 	defer timeout()
 	var png []byte
-	if err = chromedp.Run(ctx, chromedp.Navigate("data:text/html;charset=utf-8,"+url.PathEscape(doc)), chromedp.CaptureScreenshot(&png)); err != nil {
+	if err = chromedp.Run(ctx, chromedp.Navigate("data:text/html;charset=utf-8,"+url.PathEscape(doc)), chromedp.FullScreenshot(&png, 100)); err != nil {
 		panic(err)
 	}
 	if err = os.WriteFile("docs/terminal.png", png, 0644); err != nil {
