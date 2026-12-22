@@ -1,5 +1,10 @@
 # dscli · Marulin
 
+> [!IMPORTANT]
+> **EN:** DeepSeek is now paid, so there is little point in this project. It targets the **free mode only**; whether anything gets charged depends on DeepSeek's future policy.
+>
+> **RU:** DeepSeek стал платным, поэтому смысла в этой разработке немного. Она сделана **только для бесплатного режима**; списания зависят от будущей политики самих DeepSeek.
+
 Терминальный помощник для работы с кодом через веб-чат DeepSeek. **Без API и API-ключа.** Форк [dscli/dscli](https://github.com/dscli/dscli), версия **0.9.5**.
 
 ![Интерфейс Marulin: выбор чата и последние сообщения — демонстрация](docs/terminal.png)
