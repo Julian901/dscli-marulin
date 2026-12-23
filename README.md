@@ -26,6 +26,7 @@
 
 - Persistent chat: scroll history with PgUp / PgDn or the mouse wheel.
 - Reasoning is hidden by default; Tab or a click on ▶ expands it. XML and internal scripts stay out of the chat.
+- Select any text with the mouse to copy it to the clipboard; a short notice appears top right.
 - `Ctrl+V` pastes text or an image (sent as a visual attachment).
 - CAPTCHA or sign-out brings up the same browser tab, which minimizes after you log in. The profile is kept.
 
@@ -40,7 +41,7 @@ chmod +x dscli-linux-amd64
 ./dscli-linux-amd64
 ```
 
-You need Google Chrome or Chromium (Chrome Stable preferred; the sandbox stays on) and a DeepSeek account. Set `DSCLI_CHROME_PATH` to choose the browser. X11 needs `xclip` and `xdotool`, Wayland needs `wl-paste`. Tested on Linux / X11.
+You need Google Chrome or Chromium (Chrome Stable preferred; the sandbox stays on) and a DeepSeek account. Set `DSCLI_CHROME_PATH` to choose the browser. X11 needs `xclip` and `xdotool`, Wayland needs `wl-clipboard`. Tested on Linux / X11.
 
 From source: Go 1.27.1+, `go build -o dscli .`
 

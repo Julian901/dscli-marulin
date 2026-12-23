@@ -57,6 +57,10 @@ type chatUI struct {
 	cancel        context.CancelFunc
 	width, height int
 	workspace     string
+	content       []string // rendered history lines
+	selection     textSelection
+	toast         string
+	toastID       int
 }
 
 var accent = lipgloss.NewStyle().Foreground(lipgloss.Color("#8aa9a3"))
@@ -143,7 +147,13 @@ func (m *chatUI) refresh(bottom bool) {
 	if m.busy {
 		addReason(m.reasoning, -1)
 	}
-	m.viewport.SetContent(strings.Join(lines, "\n"))
+	content := strings.Join(lines, "\n")
+	m.content = strings.Split(content, "\n")
+	m.viewport.SetContent(content)
+	// Rows move when the history changes; a finished highlight would point at other text.
+	if !m.selection.pressed {
+		m.selection = textSelection{}
+	}
 	if bottom {
 		m.viewport.GotoBottom()
 	}
@@ -320,26 +330,21 @@ func (m chatUI) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.editor.InsertString(text)
 		return m, nil
 	case tea.MouseMsg:
-		if msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress {
-			row := msg.Y - 2 + m.viewport.YOffset
-			if index, ok := m.reasonRows[row]; ok {
-				if m.expanded == index {
-					m.expanded = -2
-				} else {
-					m.expanded = index
-				}
-				m.refresh(false)
-				return m, nil
-			}
+		return m.mouse(msg)
+	case uiCopied:
+		return m.copied(msg)
+	case uiToastExpired:
+		if msg.id == m.toastID {
+			m.toast = ""
 		}
-		m.viewport, cmd = m.viewport.Update(msg)
-		return m, cmd
+		return m, nil
 	case spinner.TickMsg:
 		if m.busy {
 			m.spinner, cmd = m.spinner.Update(msg)
 		}
 		return m, cmd
 	case tea.KeyMsg:
+		m.selection = textSelection{}
 		switch msg.String() {
 		case "ctrl+d", "ctrl+q":
 			if m.cancel != nil {
@@ -410,7 +415,7 @@ func (m chatUI) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			case "/resume last":
 				return m, m.start("load", "last", nil)
 			case "/help":
-				m.entries = append(m.entries, uiEntry{role: "Команды", text: "/resume — выбор чата; /resume last — последний; /new — новый; /exit — выход.\nTab / стрелка / щелчок — раскрыть Reasoning. Ctrl+V — картинка или текст. PgUp/PgDn — история."})
+				m.entries = append(m.entries, uiEntry{role: "Команды", text: "/resume — выбор чата; /resume last — последний; /new — новый; /exit — выход.\nTab / стрелка / щелчок — раскрыть Reasoning. Ctrl+V — картинка или текст. Выделение мышью копирует. PgUp/PgDn — история."})
 				m.refresh(true)
 				return m, nil
 			}
@@ -427,13 +432,13 @@ func (m chatUI) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	m.editor, cmd = m.editor.Update(message)
 	return m, cmd
 }
-func (m chatUI) View() string {
+func (m chatUI) screen() string {
 	header := accent.Bold(true).Render("dscli · Marulin "+version.Version) + "\n" + muted.MaxWidth(m.width).Render(m.workspace+" · webchat")
 	status := m.status
 	if m.busy {
 		status = m.spinner.View() + " " + status
 	}
-	footer := "Enter отправить · Ctrl+V картинка · Tab Reasoning · PgUp/PgDn история · Ctrl+D выход"
+	footer := "Enter отправить · Выделение мышью копирует · Ctrl+V картинка · Tab Reasoning · PgUp/PgDn история · Ctrl+D выход"
 	return header + "\n" + m.viewport.View() + "\n" + muted.MaxWidth(m.width).Render(status) + "\n" + m.editor.View() + "\n" + muted.MaxWidth(m.width).Render(footer)
 }
 func interactive(ctx context.Context) error {
