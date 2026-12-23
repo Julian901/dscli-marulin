@@ -1,33 +1,59 @@
-# dscli · Marulin
+<p align="center">
+  <img src="docs/banner.png" alt="dscli · Marulin" width="640">
+</p>
+
+<p align="center"><b>English</b> | <a href="README.ru.md">Русский</a></p>
+
+<p align="center"><b>Terminal coding assistant that works through the DeepSeek web chat. No API, no API key.</b></p>
+
+<p align="center">
+  <img alt="Go" src="https://img.shields.io/badge/Go-1.27.1+-00ADD8?style=flat-square">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-X11_|_Wayland-blue?style=flat-square">
+  <img alt="API key" src="https://img.shields.io/badge/API_key-not_needed-2BB8A6?style=flat-square">
+  <img alt="License" src="https://img.shields.io/badge/License-Apache--2.0-green?style=flat-square">
+</p>
+
+<p align="center"><a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#commands">Commands</a> · <a href="#credits-and-license">Credits</a></p>
+
+---
 
 > [!IMPORTANT]
-> **EN:** DeepSeek is now paid, so there is little point in this project. It targets the **free mode only**; whether anything gets charged depends on DeepSeek's future policy.
->
-> **RU:** DeepSeek стал платным, поэтому смысла в этой разработке немного. Она сделана **только для бесплатного режима**; списания зависят от будущей политики самих DeepSeek.
+> DeepSeek is now paid, so there is little point in this project. It targets the **free mode only**; whether anything gets charged depends on DeepSeek's future policy.
 
-Терминальный помощник для работы с кодом через веб-чат DeepSeek. **Без API и API-ключа.** Форк [dscli/dscli](https://github.com/dscli/dscli), версия **0.9.5**.
+![Chat picker and latest messages in the terminal (demo)](docs/terminal.png)
 
-![Интерфейс Marulin: выбор чата и последние сообщения — демонстрация](docs/terminal.png)
+## Features
 
-- Постоянный чат: запускайте `dscli` и пишите сообщения. История прокручивается через PgUp/PgDn или колесо мыши.
-- Reasoning скрыт по умолчанию. Tab или щелчок по ▶ раскрывает и сворачивает его; XML и внутренние скрипты не засоряют чат.
-- `Ctrl+V` — изображение или текст; картинки передаются как визуальные вложения.
-- `/resume` — выбор последних чатов по названию и номеру; `/resume last` — последний. При открытии видны последние сообщения.
-- `/new` — новый диалог; `/exit` или `Ctrl+D` — выход.
-- Для капчи и выхода из аккаунта показывается та же вкладка браузера; после входа она сворачивается. Профиль сохраняется, лишних перезагрузок страницы нет.
-- `dscli webchat --keep=last` сохраняет поведение оригинала: может выполнить незавершённые команды.
+- Persistent chat: scroll history with PgUp / PgDn or the mouse wheel.
+- Reasoning is hidden by default; Tab or a click on ▶ expands it. XML and internal scripts stay out of the chat.
+- `Ctrl+V` pastes text or an image (sent as a visual attachment).
+- CAPTCHA or sign-out brings up the same browser tab, which minimizes after you log in. The profile is kept.
 
-### Запуск
+The interface itself is in Russian.
 
-Скачайте **dscli-linux-amd64** из [Releases](https://github.com/Julian901/dscli-marulin/releases), затем:
+## Install
+
+Download **dscli-linux-amd64** from [Releases](https://github.com/Julian901/dscli-marulin/releases):
 
 ```bash
 chmod +x dscli-linux-amd64
 ./dscli-linux-amd64
 ```
 
-Нужны обычный Google Chrome/Chromium и аккаунт DeepSeek. Предпочтителен Chrome Stable; sandbox остаётся включённым. `DSCLI_CHROME_PATH` позволяет указать браузер. Linux/X11: `xclip` для буфера и `xdotool` для сворачивания; Wayland: `wl-paste`. Проверено на Linux/X11.
+You need Google Chrome or Chromium (Chrome Stable preferred; the sandbox stays on) and a DeepSeek account. Set `DSCLI_CHROME_PATH` to choose the browser. X11 needs `xclip` and `xdotool`, Wayland needs `wl-paste`. Tested on Linux / X11.
 
-Из исходников: Go 1.27.1+, `go build -o dscli .`.
+From source: Go 1.27.1+, `go build -o dscli .`
 
-API-клиент, API-команды и зависимые базы данных удалены. Автор модификации — **Marulin / Julian901**. [Apache-2.0](LICENSE) · [NOTICE](NOTICE).
+## Commands
+
+| Command | Action |
+|---|---|
+| `/resume` | pick a recent chat by title and number |
+| `/resume last` | open the latest chat |
+| `/new` | start a new chat |
+| `/exit`, `Ctrl+D` | quit |
+| `dscli webchat --keep=last` | original upstream behaviour: may run unfinished commands |
+
+## Credits and license
+
+Fork of [dscli/dscli](https://github.com/dscli/dscli), version 0.9.5. The API client, API commands and related databases are removed. Modified by **Marulin / Julian901**. [Apache-2.0](LICENSE) · [NOTICE](NOTICE)
