@@ -262,8 +262,7 @@ func runWebchatResume(ctx context.Context, opts lp.WebChatOptions) error {
 	startTime := time.Now()
 	result, err := webchatResumeFunc(ctx, opts)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "webchat 恢复失败: %v\n", err)
-		return nil
+		return fmt.Errorf("webchat 恢复失败: %w", err)
 	}
 	elapsed := time.Since(startTime)
 	if result.Printed {

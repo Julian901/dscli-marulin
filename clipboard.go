@@ -18,6 +18,17 @@ var clipboardCommand = func(ctx context.Context, name string, args ...string) ([
 	return exec.CommandContext(ctx, name, args...).Output()
 }
 
+// removeOldImages drops pasted images of earlier sessions, which would
+// otherwise stay in ~/.dscli/clipboard forever.
+func removeOldImages(folder string, age time.Duration) {
+	old, _ := filepath.Glob(filepath.Join(folder, "image-*"))
+	for _, path := range old {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > age {
+			_ = os.Remove(path)
+		}
+	}
+}
+
 func readClipboard() (clipboardPaste, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
@@ -62,6 +73,7 @@ func readClipboard() (clipboardPaste, error) {
 		if err = os.MkdirAll(folder, 0700); err != nil {
 			return clipboardPaste{}, err
 		}
+		removeOldImages(folder, 7*24*time.Hour)
 		file, err := os.CreateTemp(folder, "image-*"+image.ext)
 		if err != nil {
 			return clipboardPaste{}, err

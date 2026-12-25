@@ -93,7 +93,10 @@ func newChatUI(ctx context.Context) chatUI {
 	m := chatUI{ctx: ctx, client: client, editor: editor, viewport: viewport.New(90, 18), spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), images: newChatInput(), events: events, sequence: seq, expanded: -2, width: 90, height: 26, status: "Готов", reasonRows: map[int]int{}}
 	cwd, _ := os.Getwd()
 	home, _ := os.UserHomeDir()
-	m.workspace = strings.Replace(cwd, home, "~", 1)
+	m.workspace = cwd
+	if rest, ok := strings.CutPrefix(cwd, home); ok && home != "" && (rest == "" || rest[0] == '/') {
+		m.workspace = "~" + rest
+	}
 	m.refresh(false)
 	return m
 }
@@ -265,10 +268,14 @@ func (m chatUI) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.result.URL != "" {
 			m.keep = msg.result.URL
 		}
+		// The local list is usable even when the browser or the site is not.
+		localList := msg.kind == "list" && len(msg.chats) > 0
 		if msg.err != nil {
 			m.entries = append(m.entries, uiEntry{role: "Состояние", text: "Ошибка: " + msg.err.Error(), reasoning: m.reasoning})
-			m.refresh(true)
-			return m, nil
+			if !localList {
+				m.refresh(true)
+				return m, nil
+			}
 		}
 		switch msg.kind {
 		case "list":
@@ -387,6 +394,9 @@ func (m chatUI) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.editor.Reset()
+			if len(m.choices) > 0 && strings.HasPrefix(raw, "/") {
+				m.choices = nil // a command cancels the selection
+			}
 			if len(m.choices) > 0 {
 				if raw == "0" {
 					m.choices = nil
@@ -395,6 +405,7 @@ func (m chatUI) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				n, err := strconv.Atoi(raw)
 				if err != nil || n < 1 || n > len(m.choices) {
 					m.status = "Введите номер чата или 0."
+					m.editor.SetValue(raw) // do not lose a typed message
 					return m, nil
 				}
 				cmd = m.start("load", m.choices[n-1].URL, nil)

@@ -132,6 +132,10 @@ func (m chatUI) selectedText() string {
 func (m chatUI) View() string {
 	lines := strings.Split(m.screen(), "\n")
 	for y, line := range lines {
+		// Blank rows under a short history are not part of the document.
+		if y >= headerRows+len(m.content)-m.viewport.YOffset && y < headerRows+m.viewport.Height {
+			continue
+		}
 		width := ansi.StringWidth(line)
 		if left, right, ok := m.selection.span(m.documentRow(y), width); ok && right > left {
 			lines[y] = ansi.Cut(line, 0, left) + "\x1b[0;7m" + ansi.Strip(ansi.Cut(line, left, right)) + "\x1b[0m" + ansi.Cut(line, right, width)

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nanjj/clog"
@@ -40,10 +41,23 @@ func findChrome() (string, error) {
 	for _, pattern := range []string{"chromium-*/chrome-linux64/chrome", "chromium-*/chrome-linux/chrome"} {
 		matches, _ := filepath.Glob(filepath.Join(home, ".cache", "ms-playwright", pattern))
 		if len(matches) > 0 {
-			return matches[len(matches)-1], nil
+			return newestPlaywrightChrome(matches), nil
 		}
 	}
 	return "", fmt.Errorf("Chrome/Chromium not found; install Chromium or set DSCLI_CHROME_PATH")
+}
+
+// newestPlaywrightChrome picks the highest revision: as text "chromium-999"
+// sorts after "chromium-1200", so the last match is not always the newest.
+func newestPlaywrightChrome(paths []string) string {
+	best, bestRevision := paths[0], -1
+	for _, path := range paths {
+		folder := filepath.Base(filepath.Dir(filepath.Dir(path)))
+		if revision, err := strconv.Atoi(strings.TrimPrefix(folder, "chromium-")); err == nil && revision > bestRevision {
+			best, bestRevision = path, revision
+		}
+	}
+	return best
 }
 
 // chromeUserDataDir returns the persistent Chrome user data directory

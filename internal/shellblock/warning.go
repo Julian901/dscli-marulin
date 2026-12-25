@@ -117,9 +117,13 @@ func truncateDetail(detail string) string {
 // no pipe or substitution needed. So curl/wget/nc/ncat/telnet/socat are
 // refused in any form. Read-only verification never needs them - the
 // review/expert prompts recommend git/grep/sed/ls.
-var blockedCmdRe = regexp.MustCompile(`(?i)(^|\s|;|&&|\|\|)(` +
-	// Filesystem/data destruction.
-	`rm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(/|~)|` +
+//
+// A command can also start after a pipe, inside a subshell or a command
+// substitution, or be called by its full path, so those positions count too.
+var blockedCmdRe = regexp.MustCompile("(?i)(^|[\\s;&|(`{]|/bin/|/sbin/)(" +
+	// Filesystem/data destruction. Flags may be split or long
+	// (`rm -r -f /`, `rm --recursive ~`), and $HOME is the same target as ~.
+	`rm\s+(-\S+\s+)*(-[a-zA-Z]*[rf][a-zA-Z]*|--recursive|--force)\s+(-\S*\s+)*["']?(/|~|\$\{?HOME\b)|` +
 	`mkfs|dd\s+[^\n]*of=/dev/|` +
 	`chmod\s+-R\s+777\s+/|` +
 	// Machine control.
@@ -130,7 +134,10 @@ var blockedCmdRe = regexp.MustCompile(`(?i)(^|\s|;|&&|\|\|)(` +
 	`sudo\s+|curl\s+[^\n]*\|\s*(ba)?sh|wget\s+[^\n]*\|\s*(ba)?sh|` +
 	`curl\b|wget\b|nc\b|ncat\b|telnet\b|socat\b|` +
 	// History/state rewriting git operations.
-	`git\s+(push\s+(-f|--force)|reset\s+--hard|clean\s+-[a-zA-Z]*[fd]|stash|checkout\s+--))`)
+	// Global options (`git -C dir`) and arguments in front of the flag
+	// (`git push origin main --force`, `git push origin +main`) are allowed for.
+	`git\s+(-[cC]\s+\S+\s+)*(push\s+([^\n;&|]*\s)?(-[a-zA-Z]*f\b|--force|\+\S)|reset\s+([^\n;&|]*\s)?--hard|` +
+	`clean\s+([^\n;&|]*\s)?(-[a-zA-Z]*[fd]|--force)|stash|checkout\s+([^\n;&|]*\s)?--(\s|$)))`)
 
 // Blocked reports whether script matches the destructive-command
 // interception and returns the matched pattern for the refusal message. The
